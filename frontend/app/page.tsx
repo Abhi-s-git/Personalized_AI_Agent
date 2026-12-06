@@ -226,6 +226,13 @@ export default function Home() {
 
           message: text,
 
+          history: messages
+           .slice(-20)
+           .map((message)=>({
+            role: message.role,
+            content: message.content.slice(0, 5000),
+           })),
+
         }),
 
         signal: AbortSignal.timeout(120000),

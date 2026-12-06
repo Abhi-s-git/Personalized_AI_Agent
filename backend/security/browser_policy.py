@@ -113,24 +113,25 @@ class BrowserPolicy:
 
         # General internet searches
 
-        if tool_name == "search_web":
+        if tool_name == "open_website":
 
-            query = arguments.get("query", "")
+            url = arguments.get("url", "")
 
-            if not isinstance(query, str):
-                return self.deny("Invalid search query.")
+            if not await self.is_public_destination(url):
 
-            query = query.strip()
+                return self.deny(
+                    "Invalid public HTTPS destination."
+                )
 
-            if not query or len(query) > 500:
-                return self.deny("Invalid search query length.")
-
-            if any(ord(char) < 32 for char in query):
-                return self.deny("Invalid query characters.")
-
-            print("[Browser Policy] Search authorized.")
+            print(
+                "[Browser Policy] Navigation authorized:",
+                url,
+                flush=True
+            )
 
             return True
+
+
         if browser.page is None:
 
             return self.deny("No active webpage.")
@@ -216,25 +217,48 @@ class BrowserPolicy:
 
                 text = arguments.get("text", "")
 
-                return (
-                    is_search_input
-                    and isinstance(text, str)
-                    and bool(text.strip())
-                    and text.lower().strip() in command.lower()
+                if not is_search_input:
+
+                    return self.deny(
+                        "Element is not a recognized search field."
+                    )
+
+                if (
+                    not isinstance(text, str)
+                    or not text.strip()
+                    or len(text) > 500
+                    or any(ord(char) < 32 for char in text)
+                ):
+
+                    return self.deny("Invalid search text.")
+
+                print(
+                    "[Browser Policy] Search input authorized:",
+                    text,
+                    flush=True
                 )
 
+                return True
             # Submit a search.
 
             if tool_name == "press_page_key":
 
-                return (
+                if (
                     is_search_input
                     and arguments.get("key") == "Enter"
                     and bool(info["value"].strip())
-                    and info["value"].lower().strip()
-                        in command.lower()
-                )
+                ):
 
+                    print(
+                        "[Browser Policy] Search submission authorized.",
+                        flush=True
+                    )
+
+                    return True
+
+                return self.deny(
+                    "Unsupported keyboard interaction."
+                )
             # General link navigation.
 
             if tool_name == "click_page_element":
@@ -301,11 +325,7 @@ class BrowserPolicy:
 
                     query = await visible_fields[0].input_value()
 
-                    return (
-                        bool(query.strip())
-                        and query.lower().strip()
-                            in command.lower()
-                    )
+                    return bool(query.strip())
 
                 return self.deny(
                     f"Unverified button action: {name}"

@@ -46,3 +46,13 @@ node_modules/
 *.log
 screenshots/
 charlie_screenshot.png
+
+/electron/node_modules/
+/electron/dist/
+/electron/out/
+/.cache/
+
+# Electron runtime data
+/electron/app_data/
+
+/electron/app_data_backup_*/
