@@ -1,4 +1,8 @@
 import re
+import asyncio
+import socket
+import ipaddress
+
 from urllib.parse import urlparse, urljoin
 
 
@@ -12,12 +16,7 @@ class BrowserPolicy:
             "inspect_media_state"
         }
 
-        self.media_domains = {
-            "youtube.com",
-            "www.youtube.com"
-        }
-
-        print("Browser policy initialized!")
+        print("Generalized browser policy initialized!")
 
     def deny(self, reason):
 
@@ -25,39 +24,41 @@ class BrowserPolicy:
 
         return False
 
-    def is_public_url(self, url):
+    async def is_public_destination(self, url):
 
         try:
 
             parsed = urlparse(url)
 
-            return (
-                parsed.scheme == "https"
-                and bool(parsed.hostname)
-                and not parsed.username
-                and not parsed.password
-                and parsed.port in (None, 443)
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.port not in (None, 443)
+            ):
+                return False
+
+            addresses = await asyncio.wait_for(
+                asyncio.to_thread(
+                    socket.getaddrinfo,
+                    parsed.hostname,
+                    443,
+                    type=socket.SOCK_STREAM
+                ),
+                timeout=5
             )
 
-        except (ValueError, TypeError):
+            return bool(addresses) and all(
+                ipaddress.ip_address(
+                    address[4][0]
+                ).is_global
+                for address in addresses
+            )
+
+        except Exception:
 
             return False
-
-    def is_media_url(self, url):
-
-        return (
-            self.is_public_url(url)
-            and urlparse(url).hostname in self.media_domains
-        )
-
-    def valid_query(self, query, command):
-
-        return (
-            isinstance(query, str)
-            and bool(query.strip())
-            and len(query) <= 200
-            and query.lower().strip() in command
-        )
 
     async def can_auto_authorize(
         self,
@@ -67,61 +68,83 @@ class BrowserPolicy:
         command
     ):
 
-        command = command.lower().strip()
-
         if tool_name in self.read_only_tools:
 
             return True
 
-        # Website navigation
+        # General website navigation
 
         if tool_name == "open_website":
 
             url = arguments.get("url", "")
 
-            if not self.is_media_url(url):
-
-                return self.deny("Unsupported destination.")
-
             parsed = urlparse(url)
 
-            return (
-                "youtube" in command
-                and parsed.path in ("", "/")
-                and not parsed.query
+            if not await self.is_public_destination(url):
+                return self.deny("Invalid destination.")
+
+            # Allow explicitly requested URLs or matching
+            # website homepages.
+
+            normalized_command = re.sub(
+                r"[^a-z0-9]", "", command.lower()
             )
 
-        # Public internet search
+            labels = (parsed.hostname or "").split(".")
+
+            requested = any(
+                len(label) >= 4
+                and label.lower() in normalized_command
+                for label in labels
+                if label not in ("www", "https")
+            )
+
+            if url in command:
+                return True
+
+            return (
+                requested
+                and parsed.path in ("", "/")
+                and not parsed.query
+                and not parsed.fragment
+            )
+
+        # Internet searches
+
+        # General internet searches
 
         if tool_name == "search_web":
 
-            return self.valid_query(
-                arguments.get("query", ""),
-                command
-            )
+            query = arguments.get("query", "")
 
+            if not isinstance(query, str):
+                return self.deny("Invalid search query.")
+
+            query = query.strip()
+
+            if not query or len(query) > 500:
+                return self.deny("Invalid search query length.")
+
+            if any(ord(char) < 32 for char in query):
+                return self.deny("Invalid query characters.")
+
+            print("[Browser Policy] Search authorized.")
+
+            return True
         if browser.page is None:
 
             return self.deny("No active webpage.")
 
-        if not self.is_media_url(browser.page.url):
-
-            return self.deny("Unsupported website.")
-
-        if "youtube" not in command:
-
-            return self.deny("Website not requested.")
-
-        if not any(
-            word in command
-            for word in ("play", "watch", "search")
+        if not await self.is_public_destination(
+            browser.page.url
         ):
-
-            return self.deny("Unsupported task.")
+            return self.deny("Invalid current destination.")
 
         if await browser.check_human_verification():
 
-            return self.deny("Human verification required.")
+            return self.deny(
+                "Human verification required."
+            )
 
         try:
 
@@ -134,7 +157,7 @@ class BrowserPolicy:
             info = await handle.evaluate("""
                 element => ({
                     tag: element.tagName.toLowerCase(),
-
+                    role: element.getAttribute("role") || "",
                     name: (
                         element.getAttribute("aria-label") ||
                         element.getAttribute("placeholder") ||
@@ -142,30 +165,28 @@ class BrowserPolicy:
                         element.innerText ||
                         ""
                     ).trim(),
-
                     type: element.type || "",
-
                     inputName: element.name || "",
-
                     value: element.value || "",
-
                     href: element.getAttribute("href") || "",
-
                     target: element.getAttribute("target") || "",
-
+                    autocomplete: element.autocomplete || "",
                     download: element.hasAttribute("download"),
-
-                    autocomplete:
-                        element.getAttribute("autocomplete") || "",
-
-                    id: element.id || ""
+                    hasForm: Boolean(element.form),
+                    searchForm: Boolean(
+                        element.closest('[role="search"]')
+                    )
                 })
             """)
 
             name = info["name"].lower()
 
+            # Protect sensitive fields.
+
             if (
-                info["type"] == "password"
+                info["type"] in (
+                    "password", "hidden", "file"
+                )
                 or re.search(
                     r"password|one-time-code|cc-",
                     info["autocomplete"],
@@ -173,73 +194,50 @@ class BrowserPolicy:
                 )
             ):
 
-                return self.deny("Sensitive input field.")
+                return self.deny("Sensitive field.")
 
             is_search_input = (
                 info["tag"] == "input"
-                and info["inputName"] == "search_query"
                 and info["type"] in ("text", "search")
+                and (
+                    info["type"] == "search"
+                    or info["role"] == "searchbox"
+                    or info["searchForm"]
+                    or "search" in name
+                    or info["inputName"] in (
+                        "q", "query", "search", "search_query"
+                    )
+                )
             )
 
-            # Enter search text
+            # Enter ordinary search queries.
 
             if tool_name == "fill_page_element":
 
+                text = arguments.get("text", "")
+
                 return (
                     is_search_input
-                    and self.valid_query(
-                        arguments.get("text", ""),
-                        command
-                    )
+                    and isinstance(text, str)
+                    and bool(text.strip())
+                    and text.lower().strip() in command.lower()
                 )
 
-            # Submit search using Enter
+            # Submit a search.
 
             if tool_name == "press_page_key":
 
                 return (
                     is_search_input
                     and arguments.get("key") == "Enter"
-                    and self.valid_query(
-                        info["value"],
-                        command
-                    )
+                    and bool(info["value"].strip())
+                    and info["value"].lower().strip()
+                        in command.lower()
                 )
 
+            # General link navigation.
+
             if tool_name == "click_page_element":
-
-                # Allow the YouTube search button only
-                # when the current query matches the command.
-
-                if (
-                    info["tag"] == "button"
-                    and name == "search"
-                ):
-
-                    search_input = browser.page.locator(
-                        'input[name="search_query"]'
-                    )
-
-                    if await search_input.count() != 1:
-
-                        return self.deny(
-                            "Search input is ambiguous."
-                        )
-
-                    if not await search_input.is_visible():
-
-                        return self.deny(
-                            "Search input is not visible."
-                        )
-
-                    query = await search_input.input_value()
-
-                    return self.valid_query(
-                        query,
-                        command
-                    )
-
-                # Open discovered video links
 
                 if (
                     info["tag"] == "a"
@@ -253,13 +251,64 @@ class BrowserPolicy:
                         info["href"]
                     )
 
+                    parsed = urlparse(destination)
+
+                    current = urlparse(browser.page.url)
+
+                    if re.search(
+                        r"logout|signout|delete|remove|checkout|"
+                        r"purchase|payment|unsubscribe|authorize",
+                        destination,
+                        re.IGNORECASE
+                    ):
+                        return self.deny(
+                            "Potentially consequential link."
+                        )
+
                     return (
-                        self.is_media_url(destination)
-                        and urlparse(destination).path == "/watch"
+                        parsed.hostname == current.hostname
+                        and await self.is_public_destination(
+                            destination
+                        )
+                    )
+
+                # Allow a search button associated with
+                # a single visible, requested search field.
+
+                if (
+                    info["tag"] == "button"
+                    and name == "search"
+                ):
+
+                    fields = browser.page.locator(
+                        'input[type="search"], '
+                        'input[role="searchbox"], '
+                        'input[name="q"], '
+                        'input[name="search_query"]'
+                    )
+
+                    visible_fields = []
+
+                    for field in await fields.all():
+
+                        if await field.is_visible():
+                            visible_fields.append(field)
+
+                    if len(visible_fields) != 1:
+                        return self.deny(
+                            "Search field is ambiguous."
+                        )
+
+                    query = await visible_fields[0].input_value()
+
+                    return (
+                        bool(query.strip())
+                        and query.lower().strip()
+                            in command.lower()
                     )
 
                 return self.deny(
-                    f"Unsupported click target: {name}"
+                    f"Unverified button action: {name}"
                 )
 
             return self.deny(
