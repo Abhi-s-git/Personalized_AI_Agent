@@ -1,0 +1,17 @@
+{
+  "name": "agent-charlie",
+  "version": "0.1.0",
+  "description": "Personal Autonomous AI Desktop Assistant",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}
