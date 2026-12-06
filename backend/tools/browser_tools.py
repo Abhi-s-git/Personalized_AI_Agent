@@ -1,23 +1,24 @@
 from urllib.parse import quote_plus
 
+from security.permissions import PermissionLevel
+
 
 def register_browser_tools(registry, browser):
-    """
-    Register browser capabilities with Charlie's Tool Registry.
-    """
 
     async def open_website(url: str):
+
         return await browser.open_website(url)
 
     async def search_web(query: str):
-        """Search the web using Brave Search."""
 
         search_url = (
             "https://search.brave.com/search?q="
             + quote_plus(query)
         )
 
-        result = await browser.open_website(search_url)
+        result = await browser.open_website(
+            search_url
+        )
 
         return {
             "status": "success",
@@ -27,73 +28,127 @@ def register_browser_tools(registry, browser):
         }
 
     async def read_page():
-        """Read the currently open webpage."""
 
-        content = await browser.get_page_text()
-
-        return content[:10000]
+        return await browser.inspect_page()
 
     async def take_screenshot():
-        """Capture the current browser page."""
 
         return await browser.take_screenshot(
             "charlie_screenshot.png"
         )
 
-    # Tool 1: Open website
-    registry.register(
+    def register(
+        name,
+        description,
+        handler,
+        properties=None,
+        required=None,
+        permission=PermissionLevel.ALLOWED
+    ):
+
+        registry.register(
+            name=name,
+            description=description,
+            parameters={
+                "type": "object",
+                "properties": properties or {},
+                "required": required or []
+            },
+            handler=handler,
+            permission=permission
+        )
+
+    register(
         name="open_website",
-        description="Open a website using Brave Browser.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "The website URL to open."
-                }
-            },
-            "required": ["url"]
+        description="Open a website in Brave.",
+        handler=open_website,
+        properties={
+            "url": {"type": "string"}
         },
-        handler=open_website
+        required=["url"],
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
     )
 
-    # Tool 2: Search the web
-    registry.register(
+    register(
         name="search_web",
-        description="Search the internet using Brave Search.",
-        parameters={
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "The search query."
-                }
-            },
-            "required": ["query"]
+        description="Search the internet using Brave.",
+        handler=search_web,
+        properties={
+            "query": {"type": "string"}
         },
-        handler=search_web
+        required=["query"],
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
     )
 
-    # Tool 3: Read webpage
-    registry.register(
+    register(
         name="read_page",
-        description="Read text from the currently open webpage.",
-        parameters={
-            "type": "object",
-            "properties": {},
-            "required": []
-        },
+        description="Inspect current webpage content.",
         handler=read_page
     )
 
-    # Tool 4: Take screenshot
-    registry.register(
-        name="take_screenshot",
-        description="Take a screenshot of the current webpage.",
-        parameters={
-            "type": "object",
-            "properties": {},
-            "required": []
+    register(
+        name="discover_page_elements",
+        description=(
+            "Discover visible webpage controls and their "
+            "temporary element IDs. Rediscover after actions."
+        ),
+        handler=browser.discover_elements
+    )
+
+    register(
+        name="click_page_element",
+        description=(
+            "Click an element using its discovered ID. "
+            "Never invent element IDs."
+        ),
+        handler=browser.click_discovered_element,
+        properties={
+            "element_id": {"type": "string"}
         },
-        handler=take_screenshot
+        required=["element_id"],
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
+    )
+
+    register(
+        name="fill_page_element",
+        description=(
+            "Enter text into a discovered editable element."
+        ),
+        handler=browser.fill_discovered_element,
+        properties={
+            "element_id": {"type": "string"},
+            "text": {"type": "string"}
+        },
+        required=["element_id", "text"],
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
+    )
+
+    register(
+        name="press_page_key",
+        description=(
+            "Press a permitted key on a discovered element."
+        ),
+        handler=browser.press_element_key,
+        properties={
+            "element_id": {"type": "string"},
+            "key": {"type": "string"}
+        },
+        required=["element_id", "key"],
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
+    )
+
+    register(
+        name="inspect_media_state",
+        description=(
+            "Inspect video and audio playback state "
+            "on the current webpage."
+        ),
+        handler=browser.inspect_media
+    )
+
+    register(
+        name="take_screenshot",
+        description="Capture the current webpage.",
+        handler=take_screenshot,
+        permission=PermissionLevel.CONFIRMATION_REQUIRED
     )

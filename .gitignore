@@ -8,7 +8,8 @@ __pycache__/
 *.py[cod]
 venv/
 .venv/
-
+# Agent Charlie screenshots
+backend/screenshots/
 # Node
 node_modules/
 .next/
@@ -21,3 +22,27 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+# Downloaded AI models
+/backend/models/
+/backend/vosk-model.zip
+
+# Python dependencies
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Node.js dependencies
+node_modules/
+.next/
+
+# Generated files
+*.wav
+*.log
+screenshots/
+charlie_screenshot.png

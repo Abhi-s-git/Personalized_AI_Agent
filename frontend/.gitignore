@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local AI models
+backend/models/
+
+# Audio recordings
+*.wav
+
+# Downloaded model archives
+backend/vosk-model.zip
