@@ -16,13 +16,28 @@ class BrowserPolicy:
             "inspect_media_state"
         }
 
-        print("Generalized browser policy initialized!")
+        print(
+            "Generalized browser policy initialized!",
+            flush=True
+        )
+
+    # ========================================
+    # DENY ACTION
+    # ========================================
 
     def deny(self, reason):
 
-        print("[Browser Policy] Denied:", reason)
+        print(
+            "[Browser Policy] Denied:",
+            reason,
+            flush=True
+        )
 
         return False
+
+    # ========================================
+    # VALIDATE PUBLIC DESTINATION
+    # ========================================
 
     async def is_public_destination(self, url):
 
@@ -37,6 +52,7 @@ class BrowserPolicy:
                 or parsed.password
                 or parsed.port not in (None, 443)
             ):
+
                 return False
 
             addresses = await asyncio.wait_for(
@@ -56,9 +72,35 @@ class BrowserPolicy:
                 for address in addresses
             )
 
-        except Exception:
+        except Exception as error:
+
+            print(
+                "[Browser Policy] Destination validation error:",
+                error,
+                flush=True
+            )
 
             return False
+
+    # ========================================
+    # VALIDATE SEARCH QUERY
+    # ========================================
+
+    def is_valid_search_query(self, text):
+
+        return (
+            isinstance(text, str)
+            and bool(text.strip())
+            and len(text) <= 500
+            and not any(
+                ord(char) < 32
+                for char in text
+            )
+        )
+
+    # ========================================
+    # AUTOMATIC AUTHORIZATION
+    # ========================================
 
     async def can_auto_authorize(
         self,
@@ -68,50 +110,17 @@ class BrowserPolicy:
         command
     ):
 
+        # ====================================
+        # READ-ONLY OPERATIONS
+        # ====================================
+
         if tool_name in self.read_only_tools:
 
             return True
 
-        # General website navigation
-
-        if tool_name == "open_website":
-
-            url = arguments.get("url", "")
-
-            parsed = urlparse(url)
-
-            if not await self.is_public_destination(url):
-                return self.deny("Invalid destination.")
-
-            # Allow explicitly requested URLs or matching
-            # website homepages.
-
-            normalized_command = re.sub(
-                r"[^a-z0-9]", "", command.lower()
-            )
-
-            labels = (parsed.hostname or "").split(".")
-
-            requested = any(
-                len(label) >= 4
-                and label.lower() in normalized_command
-                for label in labels
-                if label not in ("www", "https")
-            )
-
-            if url in command:
-                return True
-
-            return (
-                requested
-                and parsed.path in ("", "/")
-                and not parsed.query
-                and not parsed.fragment
-            )
-
-        # Internet searches
-
-        # General internet searches
+        # ====================================
+        # GENERAL WEBSITE NAVIGATION
+        # ====================================
 
         if tool_name == "open_website":
 
@@ -131,21 +140,54 @@ class BrowserPolicy:
 
             return True
 
+        # ====================================
+        # GENERAL INTERNET SEARCH
+        # ====================================
+
+        if tool_name == "search_web":
+
+            query = arguments.get("query", "")
+
+            if not self.is_valid_search_query(query):
+
+                return self.deny(
+                    "Invalid internet search query."
+                )
+
+            print(
+                "[Browser Policy] Internet search authorized.",
+                flush=True
+            )
+
+            return True
+
+        # ====================================
+        # VALIDATE CURRENT WEBPAGE
+        # ====================================
 
         if browser.page is None:
 
-            return self.deny("No active webpage.")
+            return self.deny(
+                "No active webpage."
+            )
 
         if not await self.is_public_destination(
             browser.page.url
         ):
-            return self.deny("Invalid current destination.")
+
+            return self.deny(
+                "Invalid current destination."
+            )
 
         if await browser.check_human_verification():
 
             return self.deny(
                 "Human verification required."
             )
+
+        # ====================================
+        # INSPECT TARGET ELEMENT
+        # ====================================
 
         try:
 
@@ -158,7 +200,10 @@ class BrowserPolicy:
             info = await handle.evaluate("""
                 element => ({
                     tag: element.tagName.toLowerCase(),
-                    role: element.getAttribute("role") || "",
+
+                    role:
+                        element.getAttribute("role") || "",
+
                     name: (
                         element.getAttribute("aria-label") ||
                         element.getAttribute("placeholder") ||
@@ -166,27 +211,46 @@ class BrowserPolicy:
                         element.innerText ||
                         ""
                     ).trim(),
+
                     type: element.type || "",
+
                     inputName: element.name || "",
+
                     value: element.value || "",
-                    href: element.getAttribute("href") || "",
-                    target: element.getAttribute("target") || "",
-                    autocomplete: element.autocomplete || "",
-                    download: element.hasAttribute("download"),
-                    hasForm: Boolean(element.form),
-                    searchForm: Boolean(
-                        element.closest('[role="search"]')
-                    )
+
+                    href:
+                        element.getAttribute("href") || "",
+
+                    target:
+                        element.getAttribute("target") || "",
+
+                    autocomplete:
+                        element.autocomplete || "",
+
+                    download:
+                        element.hasAttribute("download"),
+
+                    hasForm:
+                        Boolean(element.form),
+
+                    searchForm:
+                        Boolean(
+                            element.closest('[role="search"]')
+                        )
                 })
             """)
 
             name = info["name"].lower()
 
-            # Protect sensitive fields.
+            # =================================
+            # PROTECT SENSITIVE FIELDS
+            # =================================
 
             if (
                 info["type"] in (
-                    "password", "hidden", "file"
+                    "password",
+                    "hidden",
+                    "file"
                 )
                 or re.search(
                     r"password|one-time-code|cc-",
@@ -195,23 +259,37 @@ class BrowserPolicy:
                 )
             ):
 
-                return self.deny("Sensitive field.")
+                return self.deny(
+                    "Sensitive field."
+                )
+
+            # =================================
+            # IDENTIFY SEARCH INPUT
+            # =================================
 
             is_search_input = (
                 info["tag"] == "input"
-                and info["type"] in ("text", "search")
+                and info["type"] in (
+                    "text",
+                    "search"
+                )
                 and (
                     info["type"] == "search"
                     or info["role"] == "searchbox"
                     or info["searchForm"]
                     or "search" in name
                     or info["inputName"] in (
-                        "q", "query", "search", "search_query"
+                        "q",
+                        "query",
+                        "search",
+                        "search_query"
                     )
                 )
             )
 
-            # Enter ordinary search queries.
+            # =================================
+            # FILL SEARCH FIELD
+            # =================================
 
             if tool_name == "fill_page_element":
 
@@ -223,30 +301,33 @@ class BrowserPolicy:
                         "Element is not a recognized search field."
                     )
 
-                if (
-                    not isinstance(text, str)
-                    or not text.strip()
-                    or len(text) > 500
-                    or any(ord(char) < 32 for char in text)
-                ):
+                if not self.is_valid_search_query(text):
 
-                    return self.deny("Invalid search text.")
+                    return self.deny(
+                        "Invalid search text."
+                    )
 
                 print(
-                    "[Browser Policy] Search input authorized:",
-                    text,
+                    "[Browser Policy] Search input authorized.",
                     flush=True
                 )
 
                 return True
-            # Submit a search.
+
+            # =================================
+            # SUBMIT SEARCH USING ENTER
+            # =================================
 
             if tool_name == "press_page_key":
 
+                key = arguments.get("key", "")
+
                 if (
                     is_search_input
-                    and arguments.get("key") == "Enter"
-                    and bool(info["value"].strip())
+                    and key == "Enter"
+                    and self.is_valid_search_query(
+                        info["value"]
+                    )
                 ):
 
                     print(
@@ -259,9 +340,14 @@ class BrowserPolicy:
                 return self.deny(
                     "Unsupported keyboard interaction."
                 )
-            # General link navigation.
+
+            # =================================
+            # CLICK WEBPAGE ELEMENT
+            # =================================
 
             if tool_name == "click_page_element":
+
+                # Allow ordinary link navigation.
 
                 if (
                     info["tag"] == "a"
@@ -277,7 +363,9 @@ class BrowserPolicy:
 
                     parsed = urlparse(destination)
 
-                    current = urlparse(browser.page.url)
+                    current = urlparse(
+                        browser.page.url
+                    )
 
                     if re.search(
                         r"logout|signout|delete|remove|checkout|"
@@ -285,19 +373,34 @@ class BrowserPolicy:
                         destination,
                         re.IGNORECASE
                     ):
+
                         return self.deny(
                             "Potentially consequential link."
                         )
 
-                    return (
-                        parsed.hostname == current.hostname
-                        and await self.is_public_destination(
-                            destination
+                    if parsed.hostname != current.hostname:
+
+                        return self.deny(
+                            "Cross-domain link requires separate navigation."
                         )
+
+                    if not await self.is_public_destination(
+                        destination
+                    ):
+
+                        return self.deny(
+                            "Invalid link destination."
+                        )
+
+                    print(
+                        "[Browser Policy] Link navigation authorized:",
+                        destination,
+                        flush=True
                     )
 
-                # Allow a search button associated with
-                # a single visible, requested search field.
+                    return True
+
+                # Allow recognized search buttons.
 
                 if (
                     info["tag"] == "button"
@@ -316,20 +419,37 @@ class BrowserPolicy:
                     for field in await fields.all():
 
                         if await field.is_visible():
+
                             visible_fields.append(field)
 
                     if len(visible_fields) != 1:
+
                         return self.deny(
                             "Search field is ambiguous."
                         )
 
                     query = await visible_fields[0].input_value()
 
-                    return bool(query.strip())
+                    if not self.is_valid_search_query(query):
+
+                        return self.deny(
+                            "Search field contains an invalid query."
+                        )
+
+                    print(
+                        "[Browser Policy] Search button authorized.",
+                        flush=True
+                    )
+
+                    return True
 
                 return self.deny(
                     f"Unverified button action: {name}"
                 )
+
+            # =================================
+            # UNSUPPORTED ACTION
+            # =================================
 
             return self.deny(
                 f"Unsupported tool: {tool_name}"

@@ -8,7 +8,7 @@ from ai.brain import generate_response
 from ai.intent_router import IntentRouter
 
 from automation.browser_service import BrowserService
-
+from automation.desktop_service import DesktopService
 
 class VoiceService:
 
@@ -23,6 +23,8 @@ class VoiceService:
         self.router = IntentRouter()
 
         self.browser_service = BrowserService()
+
+        self.desktop_service = DesktopService()
 
         self.speech_lock = asyncio.Lock()
 
@@ -105,10 +107,16 @@ class VoiceService:
 
         elif intent == "DESKTOP":
 
-            response = (
-                "I understood your desktop application "
-                "command, but desktop control is not "
-                "connected yet."
+            await self.speak(
+                "On it."
+            )
+
+            if self.stopping:
+
+                return "Charlie is shutting down."
+
+            response = await self.desktop_service.execute(
+                command
             )
 
         # ------------------------------------
@@ -362,7 +370,7 @@ class VoiceService:
             )
 
         await self.browser_service.shutdown()
-
+        await self.desktop_service.shutdown()
         print(
             "[Voice Service] Stopped.",
             flush=True

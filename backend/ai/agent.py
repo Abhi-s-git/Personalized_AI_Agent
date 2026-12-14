@@ -174,6 +174,27 @@ Your responsibilities:
 
 63. A successful tool invocation does not necessarily
     mean the entire user task has been completed.
+64. Routine application discovery and launching
+    should be performed automatically.
+
+65. Do not request confirmation for actions that
+    are already authorized by the tool registry.
+
+66. Do not launch an application repeatedly when
+    its initial launch is still in progress.
+
+67. If application discovery returns multiple matches,
+    ask the user to clarify the intended application.
+
+68. If an action requires additional authorization,
+    stop the task and inform the user.
+
+69. Never substitute a desktop application task
+    with browser automation.
+
+70. Use dynamically discovered applications and
+    interface controls instead of hardcoded names
+    or automation IDs.
 """
 
 
@@ -188,74 +209,32 @@ class CharlieAgent:
             tool_name,
             arguments
         )
-        if isinstance(result, dict):
 
-            status = result.get("status")
-
-        if status == "rejected":
-
-            return (
-            "Action rejected. I have stopped "
-            "executing the current task."
-        )
-
-        if status == "blocked":
-
-            return (
-            "This action is restricted. "
-            "Task execution stopped."
-        )
         if not isinstance(result, dict):
 
-            return result
-
-        if result.get("status") != "confirmation_required":
-
-            return result
-
-        request_id = result["request_id"]
-
-        print("\n================================")
-        print("     CHARLIE ACTION APPROVAL")
-        print("================================")
-
-        print("Tool:", tool_name)
-
-        print(
-            "Arguments:",
-            json.dumps(arguments, indent=4)
-        )
-
-        choice = await asyncio.to_thread(
-            input,
-            "\nApprove this action? (yes/no): "
-        )
-
-        if choice.strip().lower() != "yes":
-
-            self.registry.reject_request(request_id)
-
             return {
-                "status": "rejected",
-                "message": "User rejected the action."
+                "status": "success",
+                "result": result
             }
 
-        approval = self.registry.approve_request(
-            request_id
-        )
+        status = result.get("status")
 
-        if approval.get("status") != "approved":
+        if status == "confirmation_required":
+
+            request_id = result.get("request_id")
+
+            if request_id:
+                self.registry.reject_request(request_id)
 
             return {
-                "status": "error",
-                "message": "Approval failed or expired."
+                "status": "authorization_required",
+                "message": (
+                    "This action requires additional "
+                    "authorization."
+                )
             }
 
-        return await self.registry.execute(
-            tool_name,
-            arguments,
-            approval_id=request_id
-        )
+        return result
     def __init__(self, registry):
 
         self.registry = registry
@@ -352,6 +331,27 @@ class CharlieAgent:
                         tool_name,
                         arguments
                     )
+                    if isinstance(result, dict):
+
+                        status = result.get("status")
+
+                        if status in (
+                            "blocked",
+                            "rejected",
+                            "authorization_required"
+                        ):
+
+                            return result.get(
+                                "message",
+                                "Task execution stopped."
+                            )
+
+                        if status == "confirmation_required":
+
+                            return result.get(
+                                "message",
+                                "Additional clarification is required."
+                            )
 
                     print(
                         "Tool result:",

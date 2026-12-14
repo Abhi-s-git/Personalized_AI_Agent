@@ -1,3 +1,8 @@
+import sys
+
+# Use a consistent COM threading model.
+sys.coinit_flags = 2
+
 import asyncio
 
 from contextlib import asynccontextmanager
@@ -9,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from ai.brain import generate_response
 from voice.voice_service import VoiceService
+
 
 
 # ========================================
