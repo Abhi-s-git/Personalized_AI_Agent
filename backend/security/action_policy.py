@@ -18,6 +18,12 @@ class ActionPolicy:
             "inspect_media_state"
         }
 
+        # Routine desktop operations
+        self.automatic_tools = {
+            "open_application",
+            "refresh_applications"
+        }
+
         self.blocked_tools = {
             "execute_shell_command",
             "modify_registry",
@@ -55,19 +61,18 @@ class ActionPolicy:
     def evaluate(self, tool_name, arguments):
 
         if tool_name in self.blocked_tools:
-
             return PermissionLevel.BLOCKED
 
         if tool_name in self.sensitive_tools:
-
             return PermissionLevel.CONFIRMATION_REQUIRED
 
         if tool_name in self.read_only_tools:
+            return PermissionLevel.ALLOWED
 
+        if tool_name in self.automatic_tools:
             return PermissionLevel.ALLOWED
 
         if tool_name in self.generic_action_tools:
-
             return PermissionLevel.CONFIRMATION_REQUIRED
 
         return PermissionLevel.BLOCKED

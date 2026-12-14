@@ -1,3 +1,6 @@
+from security.permissions import PermissionLevel
+
+
 def register_desktop_tools(registry, desktop):
 
     registry.register(
@@ -24,7 +27,9 @@ def register_desktop_tools(registry, desktop):
             "required": ["application"]
         },
 
-        handler=desktop.open_application
+        handler=desktop.open_application,
+
+        permission=PermissionLevel.ALLOWED
     )
 
     registry.register(
@@ -40,7 +45,9 @@ def register_desktop_tools(registry, desktop):
             "properties": {}
         },
 
-        handler=desktop.list_applications
+        handler=desktop.list_applications,
+
+        permission=PermissionLevel.ALLOWED
     )
 
     registry.register(
@@ -56,5 +63,7 @@ def register_desktop_tools(registry, desktop):
             "properties": {}
         },
 
-        handler=desktop.refresh_applications
+        handler=desktop.refresh_applications,
+
+        permission=PermissionLevel.ALLOWED
     )
