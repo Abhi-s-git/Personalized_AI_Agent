@@ -9,7 +9,7 @@ from google.genai import types
 
 load_dotenv()
 
-MODEL_NAME = "gemini-3.5-flash-lite"
+MODEL_NAME = "gemini-2.5-flash-lite"
 
 MAX_TOOL_ROUNDS = 30
 
