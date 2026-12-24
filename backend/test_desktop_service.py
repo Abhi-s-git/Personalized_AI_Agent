@@ -39,8 +39,7 @@ async def main():
     finally:
 
         await service.shutdown()
-
-
+        
 if __name__ == "__main__":
 
     asyncio.run(main())

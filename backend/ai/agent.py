@@ -197,7 +197,6 @@ Your responsibilities:
     or automation IDs.
 """
 
-
 class CharlieAgent:
     async def execute_authorized_tool(
         self,

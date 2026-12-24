@@ -24,7 +24,6 @@ class BrowserPolicy:
     # ========================================
     # DENY ACTION
     # ========================================
-
     def deny(self, reason):
 
         print(
